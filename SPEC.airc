@@ -12,7 +12,7 @@
     "not": "서비스 메시 레지스트리 아님(freelang-registry가 담당). TTL/heartbeat 미지원. 인증 게이트웨이 아님. 도구 실행 엔진 아님 — HTTP proxy만 제공"
   },
 
-  "hot": "p1-complete",
+  "hot": "p3-hive-tools",
 
   "constitution": {
     "1": "AI 전용. 인간 가독성을 위한 구조 타협 금지",
@@ -69,16 +69,21 @@
       "t": "task",
       "v": "Agent Discovery 검증 — Claude가 /tools 조회 → freedoc.search 발견 → invoke → 결과 획득 E2E",
       "entry": [
-        "agent-demo.fl (신규 — Claude API + tool-registry 연동 시나리오)",
-        "또는 수동 검증 (Claude Code에서 직접 /tools 호출)"
+        "Tool Registry (port 40200) + FreeDoc (port 39900) 동시 기동",
+        "GET /tools?capability=knowledge-search → freedoc.search 발견",
+        "POST /tools/freedoc.{search,query,history}/invoke → trace_id 반환"
       ],
       "check": [
-        "Agent가 GET /tools 조회",
-        "freedoc.search 발견 및 input_schema 이해",
-        "POST /tools/freedoc.search/invoke 호출",
-        "결과 획득 + trace_id 기록"
+        "capability 필터로 도구 발견 ✅",
+        "input_schema 확인 ✅",
+        "freedoc.search invoke → 8개 노드 반환 (134ms) ✅",
+        "freedoc.query invoke → RAG 컨텍스트 반환 (101ms) ✅",
+        "freedoc.history invoke → 히스토리 반환 (117ms) ✅",
+        "invoke_log 4건 trace_id 기록 ✅"
       ],
-      "verified": false,
+      "verified": true,
+      "verified_at": "2026-05-30",
+      "verified_evidence": "Agent Discovery 7단계 E2E 통과. 도구 발견(capability 필터) → 메타데이터 확인 → invoke proxy(search/query/history) → trace_id 기록 → invoke-log 조회. FreeDoc 8노드, RAG 101ms",
       "next": ["p3-hive-tools"]
     },
 
