@@ -128,12 +128,20 @@
     {"idea": "invoke에서 도구 실행 직접 담당 (embedded executor)", "why": "도구 서비스 독립성 파괴. proxy 방식이 단순 (dec-002)", "final": true}
   ],
 
+  "platform": {
+    "FreeLang":     {"role": "실행",   "port": null,  "repo": "gogs.dclub.kr/kim/freelang-v11",    "status": "complete"},
+    "Hive":         {"role": "상태",   "port": null,  "repo": "gogs.dclub.kr/kim/hive",             "status": "complete"},
+    "FreeDoc":      {"role": "지식",   "port": 39900, "repo": "gogs.dclub.kr/kim/freedoc",          "status": "complete"},
+    "ToolRegistry": {"role": "발견",   "port": 40200, "repo": "gogs.dclub.kr/kim/tool-registry",    "status": "complete (p1+p2)"}
+  },
+
   "handoff": {
-    "step1": "cmd 실행 → identity.what + hot 확인",
-    "step2": "hot=p1-complete → 이미 완료. p2-agent-discovery로 진입",
-    "step3": "서버 기동: node /root/kim/freelang-v11/bootstrap.js run /root/kim/tool-registry/server.fl",
-    "step4": "Agent Discovery: GET http://localhost:40200/tools?capability=knowledge-search → freedoc.search 발견 → POST /tools/freedoc.search/invoke",
-    "step5": "FreeDoc도 함께 기동 필요 (port 39900): node /root/kim/freelang-v11/bootstrap.js run /root/kim/freedoc/app/server.fl",
-    "test_command": "node /root/kim/tool-registry/test-registry.js"
+    "step1": "cmd 실행 → identity.what 확인, hot=p3-hive-tools",
+    "step2": "p1(Registry 구축)+p2(Agent Discovery) 완료. p3는 Hive 도구 등록",
+    "step3": "서버 기동 (두 개 필요):\n    node /root/kim/freelang-v11/bootstrap.js run /root/kim/freedoc/app/server.fl &\n    node /root/kim/freelang-v11/bootstrap.js run /root/kim/tool-registry/server.fl",
+    "step4": "p3 작업: seed-tools.fl에 hive.get/hive.set/hive.list 추가. capability=state-read/state-write",
+    "step5": "검증: GET /tools?capability=state-read → hive.get 발견 → POST /tools/hive.get/invoke",
+    "quick_test": "node -e \"const h=require('http'); h.get('http://localhost:40200/tools',(r)=>{let d='';r.on('data',c=>d+=c);r.on('end',()=>console.log(JSON.parse(d).value?.data?.length||JSON.parse(d).data?.length,'tools'))})\"",
+    "registered_freedoc_tools": ["freedoc.search","freedoc.query","freedoc.embed","freedoc.history","freedoc.rollback"]
   }
 }
