@@ -123,6 +123,14 @@
       "v": "trace_id = uuid, invoke_log 테이블에 영속 저장",
       "why": "에이전트 워크플로우 디버깅, 재현, 감사에 필수. 메모리 저장은 재시작 시 소실됨",
       "lock": true
+    },
+
+    "dec-004": {
+      "t": "decision",
+      "v": "Manifest Schema = dec-008 단일 락 채택. 현재 tools 테이블 컬럼(name PK, capabilities, endpoint, method, input_schema, output_schema, idempotent, effects, auth)은 dec-008 superset로 인정하되, 신규 진입은 dec-008 키명(id/version/annotations.tier/annotations.idempotent_hint/invoke.kind=http/invoke.endpoint/invoke.method/invoke.auth) 사용. 컬럼 마이그(name→id 등)는 별도 통합 cycle",
+      "why": "4중 표면(P1·P3·P4·미래 flpm) Manifest 통합 P0. PM(flpm) 진입 차단 해제용. 본 락은 schema 형태 합의만 — DB 마이그·코드 변경은 회귀 위험으로 통합 cycle에서 처리(feedback_integration_cycle_pattern). project_dec_008_manifest_schema.md = primary",
+      "lock": true,
+      "depends_on": "external:project_dec_008_manifest_schema.md"
     }
   },
 
@@ -130,7 +138,8 @@
     {"rule": "tool name은 {service}.{action} 형식 유지 (예: freedoc.search)", "why": "네임스페이스 충돌 방지 + 서비스 귀속 명확화"},
     {"rule": "invoke_log는 삭제하지 않는다. 감사 trail", "why": "dec-003 — 재현/디버깅 필수"},
     {"rule": "capabilities 배열은 knowledge-*/state-*/exec-*/trace-* 네임스페이스 유지", "why": "GET /tools?capability= 필터의 의미론적 일관성"},
-    {"rule": "invoke proxy는 HTTP만 지원. 바이너리 RPC/WebSocket 진입 금지", "why": "dec-002 — 단순성 유지. 복잡 프로토콜은 각 도구 서비스 담당"}
+    {"rule": "invoke proxy는 HTTP만 지원. 바이너리 RPC/WebSocket 진입 금지", "why": "dec-002 — 단순성 유지. 복잡 프로토콜은 각 도구 서비스 담당"},
+    {"rule": "Manifest 키명은 dec-008 단일 schema 고정. 신규 도구 등록은 id/version/annotations/invoke 형태 사용. 기존 name 컬럼은 dec-004 마이그 cycle 전까지 호환층", "why": "dec-004 — 4중 표면 통합 P0. 변종 추가 시 PM(flpm)·MCP 어댑터 양쪽 차단"}
   ],
 
   "graveyard": [
