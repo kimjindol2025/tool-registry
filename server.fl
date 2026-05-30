@@ -1,0 +1,76 @@
+; Tool Registry — HTTP API
+; PORT: 40200
+; Agent → Registry Discovery → Tool → Knowledge
+
+(load "/root/kim/tool-registry/tools.fl")
+
+(define REGISTRY_PORT 40200)
+(define DB REGISTRY_DB)
+
+(tools/init! DB)
+
+(defn qp [req key default]
+  (let [v (get (get req "query") key)]
+    (if (nil? v) default v)))
+
+; ── GET /tools — 전체 목록 (capability 필터) ──────────────────
+; ?capability=knowledge-search
+(server-get "/tools" (fn [req]
+  (let [cap (qp req "capability" nil)]
+    (if (nil? cap)
+      {"ok" true "data" (tools/list-all DB)}
+      {"ok" true "data" (tools/list-by-capability DB cap)}))))
+
+; ── GET /tools/:name — 단일 조회 ─────────────────────────────
+(server-get "/tools/:name" (fn [req]
+  (let [name (get (get req "params") "name")]
+    (if (nil? name)
+      {"ok" false "error" "name required"}
+      (let [tool (tools/get DB name)]
+        (if (nil? tool)
+          {"ok" false "error" (str "tool not found: " name)}
+          {"ok" true "data" tool}))))))
+
+; ── POST /tools — 도구 등록 ──────────────────────────────────
+(server-post "/tools" (fn [req]
+  (let [body (get req "body")
+        name (get body "name")
+        ep   (get body "endpoint")]
+    (cond
+      (nil? name) {"ok" false "error" "name required"}
+      (nil? ep)   {"ok" false "error" "endpoint required"}
+      true
+        (do (tools/register! DB body)
+            {"ok" true "data" {"name" name}})))))
+
+; ── POST /tools/:name/invoke — 도구 호출 ─────────────────────
+(server-post "/tools/:name/invoke" (fn [req]
+  (let [name  (get (get req "params") "name")
+        input (let [b (get req "body")] (if (nil? b) {} b))]
+    (if (nil? name)
+      {"ok" false "error" "name required"}
+      (tools/invoke! DB name input)))))
+
+; ── GET /invoke-log — 호출 이력 ──────────────────────────────
+; ?tool=freedoc.search&limit=20
+(server-get "/invoke-log" (fn [req]
+  (let [tool  (qp req "tool"  nil)
+        limit (str-to-num (qp req "limit" "20"))]
+    {"ok" true "data" (tools/invoke-log DB tool limit)})))
+
+; ── GET /stats ────────────────────────────────────────────────
+(server-get "/stats" (fn [req]
+  {"ok" true "data" (tools/stats DB)}))
+
+; ── GET /health ───────────────────────────────────────────────
+(server-get "/health" (fn [req]
+  {"ok" true "service" "tool-registry" "port" REGISTRY_PORT}))
+
+(server-start REGISTRY_PORT)
+(println (str "Tool Registry listening on :" REGISTRY_PORT))
+(println "  GET  /tools?capability=<cap>")
+(println "  GET  /tools/:name")
+(println "  POST /tools              (register)")
+(println "  POST /tools/:name/invoke (proxy)")
+(println "  GET  /invoke-log?tool=&limit=")
+(println "  GET  /stats  GET /health")

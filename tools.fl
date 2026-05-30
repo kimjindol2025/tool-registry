@@ -1,0 +1,152 @@
+; Tool Registry — 코어 (DB CRUD + invoke proxy)
+; AI 도구 카탈로그: 등록/발견/호출/이력
+
+(load "/root/kim/freelang-v11/stdlib/http-client.fl")
+
+(define REGISTRY_DB {:path "/tmp/tool-registry.db"})
+
+; ── DB 초기화 ────────────────────────────────────────────────
+(defn tools/init! [db]
+  (db-exec db
+    "CREATE TABLE IF NOT EXISTS tools (
+       name          TEXT PRIMARY KEY,
+       description   TEXT NOT NULL,
+       capabilities  TEXT NOT NULL DEFAULT '[]',
+       endpoint      TEXT NOT NULL,
+       method        TEXT NOT NULL DEFAULT 'GET',
+       input_schema  TEXT NOT NULL DEFAULT '{}',
+       output_schema TEXT NOT NULL DEFAULT '{}',
+       idempotent    INTEGER NOT NULL DEFAULT 1,
+       effects       TEXT NOT NULL DEFAULT '[]',
+       auth          TEXT NOT NULL DEFAULT 'none'
+     )" [])
+  (db-exec db
+    "CREATE TABLE IF NOT EXISTS invoke_log (
+       trace_id   TEXT PRIMARY KEY,
+       tool_name  TEXT NOT NULL,
+       input      TEXT NOT NULL DEFAULT '{}',
+       output     TEXT,
+       status     INTEGER,
+       elapsed_ms INTEGER,
+       invoked_at TEXT NOT NULL DEFAULT (datetime('now'))
+     )" [])
+  (db-exec db
+    "CREATE INDEX IF NOT EXISTS idx_tools_cap ON tools (capabilities)" [])
+  (db-exec db
+    "CREATE INDEX IF NOT EXISTS idx_log_tool  ON invoke_log (tool_name)" [])
+  "ok")
+
+; ── 도구 등록 ────────────────────────────────────────────────
+(defn tools/register! [db tool]
+  (db-exec db
+    "INSERT OR REPLACE INTO tools
+       (name,description,capabilities,endpoint,method,input_schema,output_schema,idempotent,effects,auth)
+     VALUES (?,?,?,?,?,?,?,?,?,?)"
+    [(get tool "name")
+     (get tool "description")
+     (json-stringify (let [v (get tool "capabilities")] (if (nil? v) [] v)))
+     (get tool "endpoint")
+     (let [v (get tool "method")] (if (nil? v) "GET" v))
+     (json-stringify (let [v (get tool "input_schema")] (if (nil? v) {} v)))
+     (json-stringify (let [v (get tool "output_schema")] (if (nil? v) {} v)))
+     (let [v (get tool "idempotent")] (if (nil? v) 1 v))
+     (json-stringify (let [v (get tool "effects")] (if (nil? v) [] v)))
+     (let [v (get tool "auth")] (if (nil? v) "none" v))])
+  (get tool "name"))
+
+; ── 행 → 맵 변환 헬퍼 ────────────────────────────────────────
+(defn tools/-row->map [row]
+  {:name          (get row "name")
+   :description   (get row "description")
+   :capabilities  (json-parse (get row "capabilities"))
+   :endpoint      (get row "endpoint")
+   :method        (get row "method")
+   :input_schema  (json-parse (get row "input_schema"))
+   :output_schema (json-parse (get row "output_schema"))
+   :idempotent    (= (get row "idempotent") 1)
+   :effects       (json-parse (get row "effects"))
+   :auth          (get row "auth")})
+
+; ── 전체 조회 ─────────────────────────────────────────────────
+(defn tools/list-all [db]
+  (map tools/-row->map
+    (db-query db "SELECT * FROM tools ORDER BY name ASC" [])))
+
+; ── capability 필터 조회 ─────────────────────────────────────
+(defn tools/list-by-capability [db cap]
+  (filter (fn [t]
+            (contains? (get t "capabilities") cap))
+          (tools/list-all db)))
+
+; ── 단일 조회 ─────────────────────────────────────────────────
+(defn tools/get [db name]
+  (let [rows (db-query db "SELECT * FROM tools WHERE name = ?" [name])]
+    (if (= (length rows) 0) nil
+      (tools/-row->map (nth rows 0)))))
+
+; ── URL {id} 치환 + input 정리 ───────────────────────────────
+(defn tools/-resolve-url [endpoint input]
+  (let [id-val (get input "id")]
+    (if (nil? id-val)
+      {:url endpoint :input input}
+      (let [resolved (str-replace endpoint "{id}" id-val)
+            cleaned  (dissoc input "id")]
+        {:url resolved :input cleaned}))))
+
+; ── query string 빌드 ─────────────────────────────────────────
+(defn tools/-build-qs [params]
+  (let [pairs (map (fn [k] (str k "=" (get params k))) (keys params))]
+    (if (= (length pairs) 0)
+      ""
+      (str "?" (str-join "&" pairs)))))
+
+; ── invoke proxy ─────────────────────────────────────────────
+(defn tools/invoke! [db name input]
+  (let [tool (tools/get db name)]
+    (if (nil? tool)
+      {:ok false :error (str "tool not found: " name)}
+      (let [t0       (now-ms)
+            trace-id (uuid)
+            resolved (tools/-resolve-url (get tool "endpoint") input)
+            url      (get resolved "url")
+            cleaned  (get resolved "input")
+            method   (get tool "method")
+            result   (if (= method "GET")
+                       (http-get (str url (tools/-build-qs cleaned)))
+                       (http-json-post url cleaned))
+            elapsed  (- (now-ms) t0)
+            status   (get result "status")
+            body     (get result "body")
+            out-str  (if (string? body) body (json-stringify body))]
+        (db-exec db
+          "INSERT INTO invoke_log (trace_id,tool_name,input,output,status,elapsed_ms)
+           VALUES (?,?,?,?,?,?)"
+          [trace-id name (json-stringify input) out-str status elapsed])
+        {:ok       (and (not (nil? status)) (>= status 200) (< status 300))
+         :trace_id  trace-id
+         :status    status
+         :elapsed_ms elapsed
+         :data      (if (string? body)
+                      (try (json-parse body) (catch _ body))
+                      body)}))))
+
+; ── 호출 이력 조회 ────────────────────────────────────────────
+(defn tools/invoke-log [db tool-name limit]
+  (let [sql (if (nil? tool-name)
+               "SELECT * FROM invoke_log ORDER BY invoked_at DESC LIMIT ?"
+               "SELECT * FROM invoke_log WHERE tool_name=? ORDER BY invoked_at DESC LIMIT ?")
+        params (if (nil? tool-name) [limit] [tool-name limit])]
+    (map (fn [r]
+      {:trace_id   (get r "trace_id")
+       :tool_name  (get r "tool_name")
+       :input      (json-parse (get r "input"))
+       :status     (get r "status")
+       :elapsed_ms (get r "elapsed_ms")
+       :invoked_at (get r "invoked_at")})
+      (db-query db sql params))))
+
+; ── 통계 ─────────────────────────────────────────────────────
+(defn tools/stats [db]
+  (let [tc (get (nth (db-query db "SELECT COUNT(*) AS c FROM tools" []) 0) "c")
+        lc (get (nth (db-query db "SELECT COUNT(*) AS c FROM invoke_log" []) 0) "c")]
+    {:tools tc :invocations lc}))

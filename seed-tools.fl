@@ -1,0 +1,68 @@
+; Tool Registry — FreeDoc 도구 시드 데이터
+; 실행: node bootstrap.js run seed-tools.fl
+; (서버 별도 기동 불필요 — DB 직접 접근)
+
+(load "/root/kim/tool-registry/tools.fl")
+
+(define DB REGISTRY_DB)
+(tools/init! DB)
+
+(define FREEDOC_BASE "http://localhost:39900")
+
+(tools/register! DB
+  {"name"        "freedoc.search"
+   "description" "시맨틱 검색 — 지식 그래프에서 관련 노드 반환 (OpenAI 임베딩 기반)"
+   "capabilities" ["knowledge-search"]
+   "endpoint"    (str FREEDOC_BASE "/nodes")
+   "method"      "GET"
+   "input_schema" {"q" "string" "top_k" "int?" "depth" "string?"}
+   "idempotent"  1
+   "effects"     []
+   "auth"        "none"})
+
+(tools/register! DB
+  {"name"        "freedoc.query"
+   "description" "RAG 컨텍스트 조립 — LLM 프롬프트용 관련 노드 컨텍스트 반환"
+   "capabilities" ["knowledge-rag"]
+   "endpoint"    (str FREEDOC_BASE "/query")
+   "method"      "POST"
+   "input_schema" {"q" "string" "top_k" "int?" "depth" "string?" "max_tokens" "int?" "expand" "bool?"}
+   "idempotent"  1
+   "effects"     []
+   "auth"        "none"})
+
+(tools/register! DB
+  {"name"        "freedoc.embed"
+   "description" "노드 임베딩 생성/갱신 — OpenAI text-embedding-3-small"
+   "capabilities" ["knowledge-embedding"]
+   "endpoint"    (str FREEDOC_BASE "/nodes/{id}/embed")
+   "method"      "POST"
+   "input_schema" {"id" "string"}
+   "idempotent"  0
+   "effects"     ["embedding-cache-update"]
+   "auth"        "none"})
+
+(tools/register! DB
+  {"name"        "freedoc.history"
+   "description" "노드 버전 히스토리 조회 — 모든 이전 버전 목록 반환"
+   "capabilities" ["knowledge-history"]
+   "endpoint"    (str FREEDOC_BASE "/nodes/{id}/history")
+   "method"      "GET"
+   "input_schema" {"id" "string"}
+   "idempotent"  1
+   "effects"     []
+   "auth"        "none"})
+
+(tools/register! DB
+  {"name"        "freedoc.rollback"
+   "description" "노드 버전 복원 — 지정 버전으로 롤백 (현재 버전은 히스토리에 보존)"
+   "capabilities" ["knowledge-versioning"]
+   "endpoint"    (str FREEDOC_BASE "/nodes/{id}/rollback")
+   "method"      "POST"
+   "input_schema" {"id" "string" "version" "int"}
+   "idempotent"  0
+   "effects"     ["node-state-change" "history-append"]
+   "auth"        "none"})
+
+(let [s (tools/stats DB)]
+  (println (str "등록 완료: " (get s "tools") "개 도구")))
