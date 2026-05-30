@@ -131,6 +131,25 @@
       "why": "4중 표면(P1·P3·P4·미래 flpm) Manifest 통합 P0. PM(flpm) 진입 차단 해제용. 본 락은 schema 형태 합의만 — DB 마이그·코드 변경은 회귀 위험으로 통합 cycle에서 처리(feedback_integration_cycle_pattern). project_dec_008_manifest_schema.md = primary",
       "lock": true,
       "depends_on": "external:project_dec_008_manifest_schema.md"
+    },
+
+    "p4-mcp-adapter-step1": {
+      "t": "task",
+      "v": "dec-007 Step 1 — MCP server 어댑터(JSON-RPC 2.0, streamable HTTP) 신설. 기존 /tools/* 이중 노출. P3(freelang-agent-runner)와 동시 적용 (dec-007 lock)",
+      "entry": ["server.fl (POST /mcp 라우트 + tool-row->mcp + rpc-ok/err)"],
+      "check": [
+        "initialize → protocolVersion + serverInfo{name=tool-registry, version=1.0} ✅",
+        "tools/list → DB 8 도구 변환, 각 도구에 dec-008 annotations(idempotentHint/readOnlyHint/destructiveHint) ✅",
+        "tools/call → tools/invoke! 재사용. 성공 시 content[type=text,text=json(data)] + _meta{trace_id,status,elapsed_ms} ✅",
+        "없는 도구 호출 → isError:true + 메시지 ✅",
+        "method not found → -32601 / invalid request → -32600 ✅",
+        "기존 GET /tools, POST /tools/:name/invoke 등 라우트 회귀 없음 (수동 확인)"
+      ],
+      "verified": true,
+      "verified_at": "2026-05-30",
+      "evidence": "freelang-agent-runner/test/e2e-mcp-step1.sh — P1 5 PASS (initialize + tools/list + tools/call.notfound + method.notfound + invalid.request). dec-007 동시 적용 의무 충족 — P3 측 6 PASS와 한 스크립트 내 통합 검증",
+      "non_goal": "mcp.json 등록 + 실 클라이언트 호출 1회 PASS는 사용자 환경 작업으로 별도. tier 컬럼 추가·idempotent→annotations 매핑 fallback 개선은 Step 2 사이클",
+      "next": []
     }
   },
 

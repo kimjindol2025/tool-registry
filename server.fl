@@ -66,6 +66,75 @@
 (server-get "/health" (fn [req]
   {"ok" true "service" "tool-registry" "port" REGISTRY_PORT}))
 
+; ============================================================
+; MCP server adapter — dec-007 Step 1
+; POST /mcp (JSON-RPC 2.0)  3 methods: initialize / tools/list / tools/call
+; tools/list = dec-008 schema 정렬 (annotations from idempotent fallback)
+; tools/call = tools/invoke! 재사용, _meta = trace_id/status/elapsed_ms
+; ============================================================
+
+(define MCP_PROTOCOL_VERSION "2025-03-26")
+(define MCP_SERVER_NAME "tool-registry")
+(define MCP_SERVER_VERSION "1.0")
+
+(defn tool-row->mcp [t]
+  (let [idem (get t "idempotent")
+        idem-v (if (nil? idem) true idem)]
+    {"name"        (get t "name")
+     "description" (get t "description")
+     "inputSchema" (get t "input_schema")
+     "annotations" {"idempotentHint"  idem-v
+                    "readOnlyHint"    false
+                    "destructiveHint" (not idem-v)}}))
+
+(defn rpc-ok [id result]
+  {"jsonrpc" "2.0" "id" id "result" result})
+
+(defn rpc-err [id code message]
+  {"jsonrpc" "2.0" "id" id
+   "error" {"code" code "message" message}})
+
+(server-post "/mcp" (fn [req]
+  (let [body   (get req "body")
+        id     (if (nil? body) nil (get body "id"))
+        method (if (nil? body) nil (get body "method"))
+        params (if (nil? body) {} (let [p (get body "params")] (if (nil? p) {} p)))]
+    (cond
+      (nil? method)
+        (rpc-err id -32600 "Invalid Request: method required")
+      (= method "initialize")
+        (rpc-ok id {"protocolVersion" MCP_PROTOCOL_VERSION
+                    "capabilities"    {"tools" {}}
+                    "serverInfo"      {"name" MCP_SERVER_NAME
+                                       "version" MCP_SERVER_VERSION}})
+      (= method "tools/list")
+        (rpc-ok id {"tools" (map tool-row->mcp (tools/list-all DB))})
+      (= method "tools/call")
+        (let [tname (get params "name")
+              args  (let [a (get params "arguments")] (if (nil? a) {} a))]
+          (cond
+            (nil? tname)
+              (rpc-err id -32602 "Invalid params: name required")
+            :else
+              (let [result (tools/invoke! DB tname args)]
+                (cond
+                  (not (get result "ok"))
+                    (let [e (get result "error")
+                          msg (if (nil? e) "invoke failed" e)]
+                      (rpc-ok id {"content" [{"type" "text" "text" msg}]
+                                  "isError" true
+                                  "_meta"   {"trace_id" (get result "trace_id")}}))
+                  :else
+                    (let [data (get result "data")
+                          txt  (if (string? data) data (json-stringify data))]
+                      (rpc-ok id {"content" [{"type" "text" "text" txt}]
+                                  "isError" false
+                                  "_meta"   {"trace_id"   (get result "trace_id")
+                                             "status"     (get result "status")
+                                             "elapsed_ms" (get result "elapsed_ms")}}))))))
+      :else
+        (rpc-err id -32601 (str "Method not found: " method))))))
+
 (server-start REGISTRY_PORT)
 (println (str "Tool Registry listening on :" REGISTRY_PORT))
 (println "  GET  /tools?capability=<cap>")
@@ -74,3 +143,4 @@
 (println "  POST /tools/:name/invoke (proxy)")
 (println "  GET  /invoke-log?tool=&limit=")
 (println "  GET  /stats  GET /health")
+(println "  POST /mcp                (dec-007 Step 1 — JSON-RPC 2.0)")
