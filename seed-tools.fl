@@ -64,5 +64,40 @@
    "effects"     ["node-state-change" "history-append"]
    "auth"        "none"})
 
+(define HIVE_CONFIG_BASE "http://localhost:40315")
+
+(tools/register! DB
+  {"name"        "hive.get"
+   "description" "Hive 상태 조회 — key로 설정값 반환 (hive-config 서비스)"
+   "capabilities" ["state-read"]
+   "endpoint"    (str HIVE_CONFIG_BASE "/api/config/{id}")
+   "method"      "GET"
+   "input_schema" {"id" "string"}
+   "idempotent"  1
+   "effects"     []
+   "auth"        "none"})
+
+(tools/register! DB
+  {"name"        "hive.set"
+   "description" "Hive 상태 저장 — key에 값을 저장 (hive-config 서비스)"
+   "capabilities" ["state-write"]
+   "endpoint"    (str HIVE_CONFIG_BASE "/api/config/{id}")
+   "method"      "POST"
+   "input_schema" {"id" "string" "value" "any"}
+   "idempotent"  0
+   "effects"     ["state-mutation"]
+   "auth"        "none"})
+
+(tools/register! DB
+  {"name"        "hive.list"
+   "description" "Hive 상태 목록 — 전체 설정 key-value 반환 (hive-config 서비스)"
+   "capabilities" ["state-read"]
+   "endpoint"    (str HIVE_CONFIG_BASE "/api/config")
+   "method"      "GET"
+   "input_schema" {}
+   "idempotent"  1
+   "effects"     []
+   "auth"        "none"})
+
 (let [s (tools/stats DB)]
   (println (str "등록 완료: " (get s "tools") "개 도구")))

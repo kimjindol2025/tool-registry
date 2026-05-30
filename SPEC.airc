@@ -12,7 +12,7 @@
     "not": "서비스 메시 레지스트리 아님(freelang-registry가 담당). TTL/heartbeat 미지원. 인증 게이트웨이 아님. 도구 실행 엔진 아님 — HTTP proxy만 제공"
   },
 
-  "hot": "p3-hive-tools",
+  "hot": "done",
 
   "constitution": {
     "1": "AI 전용. 인간 가독성을 위한 구조 타협 금지",
@@ -90,7 +90,17 @@
     "p3-hive-tools": {
       "t": "task",
       "v": "Hive 도구 등록 — hive.get/hive.set/hive.list capability=state-*",
-      "verified": false,
+      "entry": [
+        "/root/kim/tool-registry/seed-tools.fl"
+      ],
+      "check": [
+        "GET /tools?capability=state-read → hive.get, hive.list 반환 ✅",
+        "GET /tools?capability=state-write → hive.set 반환 ✅",
+        "GET /tools → 8개 도구 (freedoc 5개 + hive 3개) ✅"
+      ],
+      "verified": true,
+      "verified_at": "2026-05-30",
+      "verified_evidence": "seed-tools.fl 실행 → 8개 등록. hive.get/hive.list(state-read), hive.set(state-write). hive-config endpoint: http://localhost:40315/api/config",
       "next": []
     },
 
@@ -132,7 +142,7 @@
     "FreeLang":     {"role": "실행",   "port": null,  "repo": "gogs.dclub.kr/kim/freelang-v11",    "status": "complete"},
     "Hive":         {"role": "상태",   "port": null,  "repo": "gogs.dclub.kr/kim/hive",             "status": "complete"},
     "FreeDoc":      {"role": "지식",   "port": 39900, "repo": "gogs.dclub.kr/kim/freedoc",          "status": "complete"},
-    "ToolRegistry": {"role": "발견",   "port": 40200, "repo": "gogs.dclub.kr/kim/tool-registry",    "status": "complete (p1+p2)"}
+    "ToolRegistry": {"role": "발견",   "port": 40200, "repo": "gogs.dclub.kr/kim/tool-registry",    "status": "complete (p1+p2+p3)"}
   },
 
   "handoff": {
