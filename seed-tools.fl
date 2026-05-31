@@ -9,6 +9,9 @@
 
 (define FREEDOC_BASE "http://localhost:39900")
 
+; dec-007 Step 2 — 8개 도구 annotations 명시 (dec-008 6필드)
+; tier L1(network) + timeout 10s default. read/write·destructive 도구별 차이
+
 (tools/register! DB
   {"name"        "freedoc.search"
    "description" "시맨틱 검색 — 지식 그래프에서 관련 노드 반환 (OpenAI 임베딩 기반)"
@@ -18,7 +21,8 @@
    "input_schema" {"q" "string" "top_k" "int?" "depth" "string?"}
    "idempotent"  1
    "effects"     []
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" true "readOnlyHint" true  "destructiveHint" false "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (tools/register! DB
   {"name"        "freedoc.query"
@@ -29,7 +33,8 @@
    "input_schema" {"q" "string" "top_k" "int?" "depth" "string?" "max_tokens" "int?" "expand" "bool?"}
    "idempotent"  1
    "effects"     []
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" true "readOnlyHint" true  "destructiveHint" false "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (tools/register! DB
   {"name"        "freedoc.embed"
@@ -40,7 +45,8 @@
    "input_schema" {"id" "string"}
    "idempotent"  0
    "effects"     ["embedding-cache-update"]
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" false "readOnlyHint" false "destructiveHint" false "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (tools/register! DB
   {"name"        "freedoc.history"
@@ -51,7 +57,8 @@
    "input_schema" {"id" "string"}
    "idempotent"  1
    "effects"     []
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" true "readOnlyHint" true  "destructiveHint" false "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (tools/register! DB
   {"name"        "freedoc.rollback"
@@ -62,7 +69,8 @@
    "input_schema" {"id" "string" "version" "int"}
    "idempotent"  0
    "effects"     ["node-state-change" "history-append"]
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" false "readOnlyHint" false "destructiveHint" true  "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (define HIVE_CONFIG_BASE "http://localhost:40315")
 
@@ -75,7 +83,8 @@
    "input_schema" {"id" "string"}
    "idempotent"  1
    "effects"     []
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" true "readOnlyHint" true  "destructiveHint" false "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (tools/register! DB
   {"name"        "hive.set"
@@ -86,7 +95,8 @@
    "input_schema" {"id" "string" "value" "any"}
    "idempotent"  0
    "effects"     ["state-mutation"]
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" false "readOnlyHint" false "destructiveHint" true  "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (tools/register! DB
   {"name"        "hive.list"
@@ -97,7 +107,8 @@
    "input_schema" {}
    "idempotent"  1
    "effects"     []
-   "auth"        "none"})
+   "auth"        "none"
+   "annotations" {"idempotentHint" true "readOnlyHint" true  "destructiveHint" false "openWorldHint" true "tier" "L1" "timeout_ms" 10000}})
 
 (let [s (tools/stats DB)]
   (println (str "등록 완료: " (get s "tools") "개 도구")))

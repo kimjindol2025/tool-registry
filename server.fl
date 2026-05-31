@@ -4,7 +4,8 @@
 
 (load "/root/kim/tool-registry/tools.fl")
 
-(define REGISTRY_PORT 40200)
+;; feedback_mcp_port_no_kill — 운영 daemon 40200 보존, 테스트는 TOOL_REGISTRY_PORT env로 다른 포트
+(define REGISTRY_PORT (let [p (env-get "TOOL_REGISTRY_PORT")] (cond (nil? p) 40200 (= p "") 40200 :else (str-to-num p))))
 (define DB REGISTRY_DB)
 
 (tools/init! DB)
@@ -77,15 +78,22 @@
 (define MCP_SERVER_NAME "tool-registry")
 (define MCP_SERVER_VERSION "1.0")
 
+; dec-007 Step 2 — annotations 우선, 없으면 idempotent boolean fallback
+; 명시 annotations(dec-008 6필드) 있으면 그대로 사용, 없으면 보수적 default
 (defn tool-row->mcp [t]
-  (let [idem (get t "idempotent")
-        idem-v (if (nil? idem) true idem)]
+  (let [ann  (get t "annotations")
+        idem (get t "idempotent")
+        idem-v (if (nil? idem) true idem)
+        final-ann (cond
+                    (not (nil? ann)) ann
+                    :else {"idempotentHint"  idem-v
+                           "readOnlyHint"    false
+                           "destructiveHint" (not idem-v)
+                           "openWorldHint"   true})]
     {"name"        (get t "name")
      "description" (get t "description")
      "inputSchema" (get t "input_schema")
-     "annotations" {"idempotentHint"  idem-v
-                    "readOnlyHint"    false
-                    "destructiveHint" (not idem-v)}}))
+     "annotations" final-ann}))
 
 (defn rpc-ok [id result]
   {"jsonrpc" "2.0" "id" id "result" result})

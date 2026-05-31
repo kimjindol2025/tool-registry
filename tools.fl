@@ -6,6 +6,15 @@
 (define REGISTRY_DB {:path "/tmp/tool-registry.db"})
 
 ; ── DB 초기화 ────────────────────────────────────────────────
+; dec-007 Step 2 — annotations 컬럼 idempotent 마이그
+; PRAGMA로 존재 확인 후 없으면 ALTER. 기존 row 영향 없음(NULL 허용)
+(defn tools/ensure-annotations-col! [db]
+  (let [cols (db-query db "PRAGMA table_info(tools)" [])
+        has  (find-first (fn [c] (= (get c "name") "annotations")) cols)]
+    (cond
+      (nil? has) (db-exec db "ALTER TABLE tools ADD COLUMN annotations TEXT" [])
+      :else "ok")))
+
 (defn tools/init! [db]
   (db-exec db
     "CREATE TABLE IF NOT EXISTS tools (
@@ -18,8 +27,10 @@
        output_schema TEXT NOT NULL DEFAULT '{}',
        idempotent    INTEGER NOT NULL DEFAULT 1,
        effects       TEXT NOT NULL DEFAULT '[]',
-       auth          TEXT NOT NULL DEFAULT 'none'
+       auth          TEXT NOT NULL DEFAULT 'none',
+       annotations   TEXT
      )" [])
+  (tools/ensure-annotations-col! db)
   (db-exec db
     "CREATE TABLE IF NOT EXISTS invoke_log (
        trace_id   TEXT PRIMARY KEY,
@@ -40,8 +51,8 @@
 (defn tools/register! [db tool]
   (db-exec db
     "INSERT OR REPLACE INTO tools
-       (name,description,capabilities,endpoint,method,input_schema,output_schema,idempotent,effects,auth)
-     VALUES (?,?,?,?,?,?,?,?,?,?)"
+       (name,description,capabilities,endpoint,method,input_schema,output_schema,idempotent,effects,auth,annotations)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)"
     [(get tool "name")
      (get tool "description")
      (json-stringify (let [v (get tool "capabilities")] (if (nil? v) [] v)))
@@ -51,7 +62,8 @@
      (json-stringify (let [v (get tool "output_schema")] (if (nil? v) {} v)))
      (let [v (get tool "idempotent")] (if (nil? v) 1 v))
      (json-stringify (let [v (get tool "effects")] (if (nil? v) [] v)))
-     (let [v (get tool "auth")] (if (nil? v) "none" v))])
+     (let [v (get tool "auth")] (if (nil? v) "none" v))
+     (let [v (get tool "annotations")] (cond (nil? v) nil :else (json-stringify v)))])
   (get tool "name"))
 
 ; ── 행 → 맵 변환 헬퍼 ────────────────────────────────────────
@@ -65,7 +77,8 @@
    :output_schema (json-parse (get row "output_schema"))
    :idempotent    (= (get row "idempotent") 1)
    :effects       (json-parse (get row "effects"))
-   :auth          (get row "auth")})
+   :auth          (get row "auth")
+   :annotations   (let [a (get row "annotations")] (cond (nil? a) nil :else (json-parse a)))})
 
 ; ── 전체 조회 ─────────────────────────────────────────────────
 (defn tools/list-all [db]
